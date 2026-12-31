@@ -111,12 +111,50 @@ function setTouchLabel(){
 function startGame(){if(state!==States.START)return;state=States.PLAY;resetSession();startRound();playSound('start');}
 function restartGame(){if(state!==States.OVER)return;resetSession();state=States.PLAY;startRound();playSound('start');}
 function resetSession(){score=0;highestHeat=0;heat=0;heatSpeed=75;direction=1;lockedHeat=null;outcome=null;scoreAwarded=false;phaseTime=0;particles.length=0;ambientTicker=solarTicker=steamTicker=emberTicker=glintTicker=0;pizzaVisual=0;}
-function startRound(){phase=Phases.ENTER;phaseTime=0;heat=0;direction=1;lockedHeat=null;outcome=null;scoreAwarded=false;pizzaVisual=0;pizzaX=-100;pizzaY=TRAY.y+15;pizzaScale=1.55;pizzaRotation=-.7;setTouchLabel();}
+const climates=[
+ {name:'SUNNY',factor:1.20,color:'#ffda65',tint:'#ffad2414'},
+ {name:'CLOUDY',factor:.85,color:'#e0e8f7',tint:'#52688832'},
+ {name:'RAIN',factor:.70,color:'#98d8ff',tint:'#18397150'}
+];
+let weather=climates[0],forecast=[];
+function nextWeather(){
+ if(!score)forecast=[];
+ if(!forecast.length){
+  forecast=climates.slice();
+  for(let i=forecast.length-1;i>0;i--){
+   const j=Math.floor(Math.random()*(i+1));
+   [forecast[i],forecast[j]]=[forecast[j],forecast[i]];
+  }
+  if(score&&forecast[2]===weather)forecast.reverse();
+ }
+ weather=forecast.pop();
+}
+function drawWeather(){
+ ctx.save();
+ ctx.fillStyle=weather.tint;ctx.fillRect(0,0,W,H);
+ if(weather.name==='RAIN'){
+  ctx.fillStyle='#dbf3ff94';
+  for(let i=0;i<85;i++){
+   const y=(i*179+elapsed*(390+i%4*55))%(H+20)-20;
+   const x=(i*337+W-y*.23)%W;
+   for(let j=0;j<3;j++)ctx.fillRect(Math.floor(x)-j,Math.floor(y)+4*j,2,4);
+  }
+ }
+ ctx.restore();
+}
+function weatherBadge(){
+ const pct=Math.round((weather.factor-1)*100);
+ drawTag('   '+weather.name+' '+(pct>0?'+':'')+pct+'%',128,43,208,50,weather.color,18);
+ const rows=weather.name==='SUNNY'?['....#....','.#.....#.','...###...','..#####..','#.#####.#','..#####..','...###...','.#.....#.','....#....']:['...###...','..#####..','.#######.','#########','#########','.#######.',...(weather.name==='RAIN'?['.........','..#.#.#..','.#.#.#...']:[])];
+ ctx.fillStyle='#16172e';
+ rows.forEach((row,j)=>[...row].forEach((v,i)=>{if(v==='#')ctx.fillRect(38+i*3,(rows.length===6?34:30)+j*3,3,3);}));
+}
+function startRound(){nextWeather();phase=Phases.ENTER;phaseTime=0;heat=0;direction=1;lockedHeat=null;outcome=null;scoreAwarded=false;pizzaVisual=0;pizzaX=-100;pizzaY=TRAY.y+15;pizzaScale=1.55;pizzaRotation=-.7;setTouchLabel();}
 function transitionToGameOver(){chooseNo=false;saveBest();state=States.OVER;phaseTime=0;setTouchLabel();playSound('over');}
 function lockHeat(){if(state!==States.PLAY||phase!==Phases.TIMING)return;
  lockedHeat=heat;highestHeat=Math.max(highestHeat,lockedHeat);outcome=evaluateHeat(lockedHeat);phase=Phases.RESULT;phaseTime=0;scoreAwarded=false;setTouchLabel();playSound('lock');}
 function evaluateHeat(v){return v<=40?'cold':v<=70?'perfect':'burnt';}
-function updateHeatMeter(dt){const step=heatSpeed*dt;let next=heat+direction*step;
+function updateHeatMeter(dt){const step=heatSpeed*weather.factor*dt;let next=heat+direction*step;
  while(next<0||next>100){if(next>100){next=200-next;direction=-1;}else if(next<0){next=-next;direction=1;}}
  heat=next;
 }
@@ -348,10 +386,10 @@ function selectChoice(no){
 function drawFocusOutline(){if(state!==States.PLAY||phase!==Phases.TIMING)return;
  const pulser=.5+.5*Math.sin(elapsed*4.3);ctx.save();ctx.strokeStyle=`rgba(255,207,109,${.28+pulser*.18})`;ctx.lineWidth=1.2;ctx.beginPath();ctx.ellipse(TRAY.x,TRAY.y,42,19,0,0,TAU);ctx.stroke();ctx.restore();}
 function render(){resizeCanvas();ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);ctx.clearRect(0,0,W,H);if(state===States.START)return;if(state===States.OVER)return drawGameOverScreen();
- drawBackground();drawSolarEffects();
+ drawBackground();drawWeather();if(weather.name==='SUNNY')drawSolarEffects();
  if(state!==States.START){drawFocusOutline();drawPizza();drawParticles();}
  else drawParticles();
- if(state!==States.OVER){drawBrandHeader();drawScore();drawHeatMeter();drawOutcomeFeedback();}
+ if(state!==States.OVER){drawBrandHeader();weatherBadge();drawScore();drawHeatMeter();drawOutcomeFeedback();}
 
  }
 function frame(timestamp){if(!lastFrame)lastFrame=timestamp;const dt=clamp((timestamp-lastFrame)/1000,0,.050);lastFrame=timestamp;
@@ -386,7 +424,7 @@ function playSound(which){if(!audioCtx||muted||audioCtx.state!=='running')return
  catch(_){}
 }
 // Read-only diagnostics also make it easy to verify gameplay in a browser.
-window.__solarGame=Object.freeze({getState:()=>({state,phase,score,bestScore,highestHeat,heat,heatSpeed,lockedHeat,outcome,photoReady,particleCount:particles.length})});
+window.__solarGame=Object.freeze({getState:()=>({state,phase,score,bestScore,highestHeat,heat,heatSpeed,weather:weather.name,effectiveSpeed:heatSpeed*weather.factor,lockedHeat,outcome,photoReady,particleCount:particles.length})});
 const intro=document.querySelector('#intro'),clip=intro.querySelector('video'),audioButton=document.querySelector('#audio');
 const titleMenu=document.querySelector('#titleMenu'),settings=document.querySelector('#settings'),effects=document.querySelector('#effects');
 function showSettings(open){
